@@ -7,6 +7,7 @@ export const configuracion = () => ({
     password: process.env.DB_PASSWORD ?? 'postgres',
     nombre: process.env.DB_NAME ?? 'fiscal',
   },
+  corsOrigenes: (process.env.CORS_ORIGINS ?? 'http://localhost:8080,http://localhost:5173').split(','),
   redis: {
     host: process.env.REDIS_HOST ?? 'localhost',
     port: parseInt(process.env.REDIS_PORT ?? '6379', 10),

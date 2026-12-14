@@ -1,0 +1,12 @@
+{
+  "name": "carga",
+  "private": true,
+  "type": "module",
+  "description": "Prueba de carga de la emisión de facturas (autocannon)",
+  "scripts": {
+    "carga": "node emitir-facturas.mjs"
+  },
+  "dependencies": {
+    "autocannon": "^9.0.0"
+  }
+}

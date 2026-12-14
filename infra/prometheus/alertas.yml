@@ -1,0 +1,82 @@
+# Alertas pensadas como en una guardia real: cada una tiene severidad, un resumen accionable
+# y el link al runbook que dice qué mirar y qué hacer.
+groups:
+  - name: api
+    rules:
+      - alert: LatenciaAltaAPI
+        expr: |
+          histogram_quantile(0.95, sum by (le, servicio) (rate(http_request_duration_seconds_bucket{route!~"/metrics|/health.*"}[5m]))) > 0.5
+        for: 5m
+        labels: { severidad: warning }
+        annotations:
+          resumen: "p95 de {{ $labels.servicio }} en {{ $value | humanizeDuration }} (umbral 500 ms)"
+          runbook: "docs/runbooks/latencia-alta.md"
+
+      - alert: ErroresAPI
+        expr: |
+          sum by (servicio) (rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / sum by (servicio) (rate(http_request_duration_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: { severidad: critical }
+        annotations:
+          resumen: "{{ $labels.servicio }} responde 5xx en el {{ $value | humanizePercentage }} de las requests"
+          runbook: "docs/runbooks/errores-api.md"
+
+      - alert: ServicioCaido
+        expr: up == 0
+        for: 1m
+        labels: { severidad: critical }
+        annotations:
+          resumen: "Prometheus no puede scrapear {{ $labels.job }}"
+          runbook: "docs/runbooks/servicio-caido.md"
+
+      - alert: CPUAlta
+        expr: rate(process_cpu_seconds_total[5m]) > 0.8
+        for: 10m
+        labels: { severidad: warning }
+        annotations:
+          resumen: "{{ $labels.servicio }} usa {{ $value | humanizePercentage }} de un core"
+          runbook: "docs/runbooks/latencia-alta.md"
+
+      - alert: EventLoopBloqueado
+        expr: nodejs_eventloop_lag_p99_seconds > 0.2
+        for: 5m
+        labels: { severidad: warning }
+        annotations:
+          resumen: "Event loop de {{ $labels.servicio }} con lag p99 de {{ $value | humanizeDuration }}"
+          runbook: "docs/runbooks/latencia-alta.md"
+
+  - name: eventos
+    rules:
+      - alert: OutboxAtrasado
+        expr: outbox_antiguedad_segundos > 60
+        for: 2m
+        labels: { severidad: critical }
+        annotations:
+          resumen: "Hay eventos sin publicar hace {{ $value | humanizeDuration }}: fiscal-service no se entera de facturas nuevas"
+          runbook: "docs/runbooks/outbox-atrasado.md"
+
+      - alert: ColaAtrasada
+        expr: sum(cola_trabajos{cola="principal", estado=~"waiting|delayed"}) > 500
+        for: 5m
+        labels: { severidad: warning }
+        annotations:
+          resumen: "{{ $value }} eventos esperando en la cola: el consumidor no da abasto"
+          runbook: "docs/runbooks/cola-atrasada.md"
+
+      - alert: EventosEnDLQ
+        expr: sum(cola_trabajos{cola="dlq", estado="waiting"}) > 0
+        for: 1m
+        labels: { severidad: warning }
+        annotations:
+          resumen: "{{ $value }} eventos en la dead letter queue: hay situaciones fiscales desactualizadas"
+          runbook: "docs/runbooks/eventos-en-dlq.md"
+
+      - alert: LatenciaEventosAlta
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(evento_latencia_extremo_a_extremo_seconds_bucket[10m]))) > 30
+        for: 10m
+        labels: { severidad: warning }
+        annotations:
+          resumen: "El p95 entre que se emite una factura y se actualiza la situación fiscal es {{ $value | humanizeDuration }}"
+          runbook: "docs/runbooks/cola-atrasada.md"

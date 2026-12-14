@@ -37,9 +37,4 @@ export class FiscalController {
   topes() {
     return this.fiscal.topesVigentes();
   }
-
-  @Get('health')
-  health() {
-    return { status: 'ok', servicio: 'fiscal-service' };
-  }
 }

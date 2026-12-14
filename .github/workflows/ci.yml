@@ -45,6 +45,20 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  observabilidad:
+    name: configuración de observabilidad
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar config y reglas de alertas de Prometheus (promtool)
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/infra/prometheus:/etc/prometheus" prom/prometheus:v3.5.0 \
+            check rules /etc/prometheus/alertas.yml
+          docker run --rm --entrypoint promtool -v "$PWD/infra/prometheus:/etc/prometheus" prom/prometheus:v3.5.0 \
+            check config --syntax-only /etc/prometheus/prometheus.yml
+      - name: Validar el dashboard de Grafana
+        run: python3 -c "import json; d=json.load(open('infra/grafana/dashboards/monotributo-tracker.json')); assert d['panels']"
+
   frontend:
     name: frontend (build + tests)
     runs-on: ubuntu-latest

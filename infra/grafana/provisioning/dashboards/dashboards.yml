@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: monotributo-tracker
+    folder: Monotributo Tracker
+    type: file
+    options: { path: /var/lib/grafana/dashboards }

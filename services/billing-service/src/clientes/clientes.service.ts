@@ -1,7 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { PublicadorEventosService } from '../eventos/publicador-eventos.service';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { EVENTO_CLIENTE_RECATEGORIZADO, EVENTO_CLIENTE_REGISTRADO } from '../eventos/eventos';
+import { OutboxService } from '../outbox/outbox.service';
 import { Categoria, Cliente } from './cliente.entity';
 import { CrearClienteDto } from './dto';
 
@@ -9,24 +10,26 @@ import { CrearClienteDto } from './dto';
 export class ClientesService {
   constructor(
     @InjectRepository(Cliente) private readonly repo: Repository<Cliente>,
-    private readonly eventos: PublicadorEventosService,
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly outbox: OutboxService,
   ) {}
 
   async crear(dto: CrearClienteDto): Promise<Cliente> {
     const existente = await this.repo.findOne({ where: { cuit: dto.cuit } });
     if (existente) throw new ConflictException(`Ya existe un cliente con CUIT ${dto.cuit}`);
 
-    const cliente = await this.repo.save(
-      this.repo.create({ ...dto, actividad: dto.actividad ?? 'servicios' }),
-    );
-    await this.eventos.clienteRegistrado({
-      clienteId: cliente.id,
-      nombre: cliente.nombre,
-      cuit: cliente.cuit,
-      categoria: cliente.categoria,
-      actividad: cliente.actividad,
+    // Alta + evento en la misma transacción (outbox): o pasan las dos cosas o ninguna.
+    return this.ds.transaction(async (tx) => {
+      const repo = tx.getRepository(Cliente);
+      const cliente = await repo.save(repo.create({ ...dto, actividad: dto.actividad ?? 'servicios' }));
+      await this.outbox.registrar(
+        tx,
+        EVENTO_CLIENTE_REGISTRADO,
+        { clienteId: cliente.id, nombre: cliente.nombre, cuit: cliente.cuit, categoria: cliente.categoria, actividad: cliente.actividad },
+        `cliente-${cliente.id}`,
+      );
+      return cliente;
     });
-    return cliente;
   }
 
   listar(): Promise<Cliente[]> {
@@ -41,9 +44,11 @@ export class ClientesService {
 
   async recategorizar(id: string, categoria: Categoria): Promise<Cliente> {
     const cliente = await this.obtener(id);
-    cliente.categoria = categoria;
-    const guardado = await this.repo.save(cliente);
-    await this.eventos.clienteRecategorizado({ clienteId: id, categoria });
-    return guardado;
+    return this.ds.transaction(async (tx) => {
+      cliente.categoria = categoria;
+      const guardado = await tx.getRepository(Cliente).save(cliente);
+      await this.outbox.registrar(tx, EVENTO_CLIENTE_RECATEGORIZADO, { clienteId: id, categoria }, `recat-${id}-${categoria}-${Date.now()}`);
+      return guardado;
+    });
   }
 }
