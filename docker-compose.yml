@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports: ["5432:5432"]
+    volumes:
+      - ./infra/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  billing-service:
+    build: ./services/billing-service
+    environment:
+      PORT: 3001
+      DB_HOST: postgres
+      DB_NAME: billing
+      REDIS_HOST: redis
+    ports: ["3001:3001"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  fiscal-service:
+    build: ./services/fiscal-service
+    environment:
+      PORT: 3002
+      DB_HOST: postgres
+      DB_NAME: fiscal
+      REDIS_HOST: redis
+      # Opcional: con tu API key, el resumen lo genera Claude; sin key, se arma por reglas.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports: ["3002:3002"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_BILLING_URL: http://localhost:3001
+        VITE_FISCAL_URL: http://localhost:3002
+    ports: ["8080:80"]
+    depends_on: [billing-service, fiscal-service]
+
+volumes:
+  pgdata:
